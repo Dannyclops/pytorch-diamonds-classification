@@ -1,30 +1,32 @@
-# Diamond Color Classification in PyTorch
+# Diamond Color Classification
 
-Daniel Ikeoluwa Akosile developed this experiment in Deep Learning coursework at Istanbul Technical University. The task was to predict diamond color (E, H, or J) from carat and price using a small fully connected network.
+Daniel Ikeoluwa Akosile built a fully connected neural network and a PyTorch version for Deep Learning coursework at Istanbul Technical University. Both predict diamond color (E, H, or J) from carat and price.
 
-This repository is a standalone reconstruction from the recorded experiment settings. The original submitted notebook was not available when this version was assembled, so the original experiment and the measurements from this reconstruction are listed separately.
+[diamonds_pytorch.ipynb](diamonds_pytorch.ipynb) contains the PyTorch experiment and saved results from the submitted notebook. [classify.py](classify.py) runs the same experiment from the command line.
 
 ## Method
 
-- Select the first 500 rows of the seaborn Diamonds dataset whose color is E, H, or J.
-- Train a 2 → 16 → 3 network for 30 epochs with RMSprop and a learning rate of 0.02. Compare ReLU, sigmoid, and softplus.
-- Use the same shuffled ten folds for every comparison. Fit the feature scaler using each training fold alone.
-- Report accuracy and an out-of-fold confusion matrix. The classes are imbalanced, so compare with the training-fold majority baseline and inspect errors by class.
+- Use the first 500 observations in classes E, H, and J from the seaborn Diamonds dataset.
+- Fit a 2 → 16 → 3 network for 30 epochs using RMSprop. Compare hidden-layer activations in the NumPy implementation, then train the ReLU network in PyTorch.
+- Evaluate on the same ten shuffled folds. Fit the feature scaler on each training fold and apply it to the corresponding validation fold.
 
-## Validation results
+## Submitted results
 
-| Model or baseline | Recorded coursework | Standalone PyTorch run |
+| Model or baseline | Mean validation accuracy | Fold standard deviation |
 | --- | ---: | ---: |
-| Majority class | 59.0% | 59.0% |
-| ReLU | 65.6% | 66.6% |
-| Sigmoid | 63.6% | 64.4% |
-| Softplus | 62.6% | 66.4% |
+| Majority class | 59.0% | |
+| NumPy + ReLU | 65.6% | 8.1 pp |
+| NumPy + sigmoid | 63.6% | 8.2 pp |
+| NumPy + softplus | 62.6% | 7.6 pp |
+| PyTorch + ReLU | 66.6% | 7.4 pp |
 
-The original ReLU run correctly classified 278 of 295 E samples, 48 of 157 H samples, and 2 of 48 J samples. The gain in overall accuracy therefore still left serious errors on the least frequent class.
+The NumPy ReLU model correctly classified 278 of 295 E samples, 48 of 157 H samples, and 2 of 48 J samples across the validation folds. Class J recall was 4.2%, so the overall score masks weak performance on the rarest color.
+
+![Mean training and validation loss for the submitted PyTorch run](figures/pytorch-cross-validation-loss.png)
 
 ## Run locally
 
-Install the dependencies and download [diamonds.csv](https://github.com/mwaskom/seaborn-data/blob/master/diamonds.csv) separately.
+Download [diamonds.csv](https://github.com/mwaskom/seaborn-data/blob/master/diamonds.csv). Place it in the repository root to run the notebook, or pass its path to the script.
 
 ```bash
 python -m pip install -r requirements.txt

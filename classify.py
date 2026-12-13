@@ -1,4 +1,4 @@
-"""Compare activation functions for a three-class diamonds classifier."""
+"""Run the submitted PyTorch diamond color classifier as a command-line experiment."""
 
 import argparse
 from pathlib import Path
@@ -13,40 +13,41 @@ from torch import nn
 
 COLORS = ("E", "H", "J")
 FEATURES = ["carat", "price"]
-ACTIVATIONS = {"relu": nn.ReLU, "sigmoid": nn.Sigmoid, "softplus": nn.Softplus}
 
 
 def load_dataset(path):
     raw = pd.read_csv(path, usecols=[*FEATURES, "color"])
-    selected = raw[raw["color"].isin(COLORS)].head(500)
-    if len(selected) != 500 or selected[FEATURES].isna().any().any():
-        raise ValueError("Expected 500 complete observations in colors E, H, and J.")
-    features = selected[FEATURES].to_numpy(dtype=np.float32)
+    selected = raw[raw["color"].isin(COLORS)].head(500).dropna()
+    if len(selected) != 500:
+        raise ValueError("The coursework experiment requires 500 complete observations in colors E, H, and J.")
+    features = selected[FEATURES].to_numpy(dtype=float)
     labels = pd.Categorical(selected["color"], categories=COLORS).codes.astype(np.int64)
     return features, labels
 
 
-def cross_validate(features, labels, activation, epochs, seed):
+def cross_validate(features, labels, epochs, seed):
+    # The submitted notebook seeded Torch once and reused its random stream across folds.
+    torch.manual_seed(seed)
     folds = np.array_split(np.random.RandomState(seed).permutation(len(labels)), 10)
     predictions = np.empty_like(labels)
-    majority_predictions = np.empty_like(labels)
     fold_accuracies = []
 
     for fold_index, validation_indices in enumerate(folds):
         train_indices = np.concatenate([fold for index, fold in enumerate(folds) if index != fold_index])
         scaler = StandardScaler().fit(features[train_indices])
-        train_x = torch.from_numpy(scaler.transform(features[train_indices]))
-        train_y = torch.from_numpy(labels[train_indices])
-        validation_x = torch.from_numpy(scaler.transform(features[validation_indices]))
+        train_x = torch.tensor(scaler.transform(features[train_indices]), dtype=torch.float32)
+        train_y = torch.tensor(labels[train_indices], dtype=torch.long)
+        validation_x = torch.tensor(scaler.transform(features[validation_indices]), dtype=torch.float32)
 
-        torch.manual_seed(seed + fold_index)
-        model = nn.Sequential(nn.Linear(2, 16), activation(), nn.Linear(16, len(COLORS)))
+        model = nn.Sequential(nn.Linear(2, 16), nn.ReLU(), nn.Linear(16, len(COLORS)))
         loss_function = nn.CrossEntropyLoss()
-        optimizer = torch.optim.RMSprop(model.parameters(), lr=0.02, alpha=0.9)
+        optimizer = torch.optim.RMSprop(model.parameters(), lr=0.02, alpha=0.9, eps=1e-8)
 
         for _ in range(epochs):
-            optimizer.zero_grad(set_to_none=True)
-            loss = loss_function(model(train_x), train_y)
+            model.train()
+            order = torch.randperm(len(train_x))
+            optimizer.zero_grad()
+            loss = loss_function(model(train_x[order]), train_y[order])
             loss.backward()
             optimizer.step()
 
@@ -54,12 +55,11 @@ def cross_validate(features, labels, activation, epochs, seed):
         with torch.inference_mode():
             predicted = model(validation_x).argmax(dim=1).numpy()
         predictions[validation_indices] = predicted
-        majority_predictions[validation_indices] = np.bincount(
-            labels[train_indices], minlength=len(COLORS)
-        ).argmax()
-        fold_accuracies.append(np.mean(predicted == labels[validation_indices]))
+        accuracy = np.mean(predicted == labels[validation_indices])
+        fold_accuracies.append(accuracy)
+        print(f"Fold {fold_index + 1}/10: validation accuracy = {accuracy:.3f}")
 
-    return np.array(fold_accuracies), predictions, majority_predictions
+    return np.array(fold_accuracies), predictions
 
 
 def main():
@@ -71,15 +71,13 @@ def main():
     if args.epochs < 1:
         parser.error("--epochs must be positive")
 
-    torch.set_num_threads(min(4, torch.get_num_threads()))
+    torch.set_num_threads(1)
     features, labels = load_dataset(args.csv)
     print("Class counts:", dict(zip(COLORS, np.bincount(labels, minlength=len(COLORS)).tolist())))
-    for name, activation in ACTIVATIONS.items():
-        folds, predictions, majority = cross_validate(features, labels, activation, args.epochs, args.seed)
-        print(f"\n{name}: mean fold accuracy {folds.mean():.2%}, standard deviation {folds.std():.2%}")
-        print(f"Training-fold majority baseline: {np.mean(majority == labels):.2%}")
-        print(f"Out-of-fold confusion matrix (rows: true; columns: predicted; order: {COLORS}):")
-        print(confusion_matrix(labels, predictions, labels=np.arange(len(COLORS))))
+    folds, predictions = cross_validate(features, labels, args.epochs, args.seed)
+    print(f"PyTorch 10-fold CV accuracy: {folds.mean():.3f} ± {folds.std():.3f}")
+    print(f"Out-of-fold confusion matrix (rows: true; columns: predicted; order: {COLORS}):")
+    print(confusion_matrix(labels, predictions, labels=np.arange(len(COLORS))))
 
 
 if __name__ == "__main__":
